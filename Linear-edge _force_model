@@ -1,0 +1,37 @@
+class EdgeLin(Base):
+    """F = d * [Ke + Kc f (+ c v-terms)] : Altintas/Budak linear-edge model.
+    Kc = shear (cutting) coefficient [N/mm^2], Ke = edge/ploughing coefficient [N/mm].
+    Sign-free, so it also fits channels that cross zero. If v varies, adds ln(v/v0) and f*ln(v/v0) terms."""
+
+    def _design(self, X):
+        feats = [np.ones(len(X))]
+        if 1 in self.cols:
+            feats.append(X[:, 1])
+        if 0 in self.cols:
+            lv = np.log(X[:, 0] / self.v0)
+            feats.append(lv)
+            if 1 in self.cols:
+                feats.append(X[:, 1] * lv)
+        return np.column_stack(feats) * X[:, 2:3]
+
+    def _fit(self, X, y):
+        self.cols = [i for i in self.cols if i in (0, 1)]
+        self.v0 = _gmean(X[:, 0])
+        M = self._design(X)
+        if len(y) <= M.shape[1]:
+            raise ValueError('too few points')
+        self.th = np.linalg.lstsq(M, y, rcond=None)[0]
+        self.k = M.shape[1]
+
+    def predict(self, X):
+        return self._design(X) @ self.th
+
+    def params(self):
+        names = ['Ke (N/mm)']
+        if 1 in self.cols:
+            names.append('Kc (N/mm^2)')
+        if 0 in self.cols:
+            names.append('Ke_v (per ln v)')
+            if 1 in self.cols:
+                names.append('Kc_v (per ln v)')
+        return dict(zip(names, map(float, self.th)))
