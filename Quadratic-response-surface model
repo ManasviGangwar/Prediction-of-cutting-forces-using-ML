@@ -1,0 +1,20 @@
+class Quad(Base):
+    def __init__(self, log=False, ridge=False):
+        self.log, self.ridge = log, ridge
+        self.positive = log
+
+    def _fit(self, X, y):
+        Z = np.log(X[:, self.cols]) if self.log else X[:, self.cols]
+        self.sc = StandardScaler().fit(Z)
+        self.pf = PolynomialFeatures(2)
+        P = self.pf.fit_transform(self.sc.transform(Z))
+        if not self.ridge and len(y) <= P.shape[1]:
+            raise ValueError('too few points for quadratic')
+        t = np.log(y) if self.log else y
+        self.m = (RidgeCV(alphas=np.logspace(-4, 2, 30)) if self.ridge else LinearRegression()).fit(P, t)
+        self.k = P.shape[1]
+
+    def predict(self, X):
+        Z = np.log(X[:, self.cols]) if self.log else X[:, self.cols]
+        p = self.m.predict(self.pf.transform(self.sc.transform(Z)))
+        return np.exp(p) if self.log else p
