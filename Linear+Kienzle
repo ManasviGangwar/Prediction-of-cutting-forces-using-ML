@@ -1,0 +1,56 @@
+class EdgeKienzle(Base):
+    """F = d * [ K (f/f0)^a (v/v0)^b + Ke ]  : Kienzle size effect + edge/ploughing force (nonlinear LS)."""
+
+    def _unpack(self, p):
+        i = 0
+        lnK = p[i]; i += 1
+        a = b = 0.0
+        if 1 in self.cols:
+            a = p[i]; i += 1
+        if 0 in self.cols:
+            b = p[i]; i += 1
+        return lnK, a, b, p[i]
+
+    def _pred(self, p, X):
+        lnK, a, b, Ke = self._unpack(p)
+        return X[:, 2] * (np.exp(lnK) * (X[:, 1] / self.f0) ** a * (X[:, 0] / self.v0) ** b + Ke)
+
+    def _fit(self, X, y):
+        self.cols = [i for i in self.cols if i in (0, 1)]
+        self.f0, self.v0 = _gmean(X[:, 1]), _gmean(X[:, 0])
+        sc = np.mean(np.abs(y))
+        m = np.mean(np.abs(y / X[:, 2]))
+        lo, hi, p0s = [-5.0], [12.0], []
+        if 1 in self.cols: lo.append(0.3); hi.append(1.2)     # mc = 1-a in [-0.2, 0.7]
+        if 0 in self.cols: lo.append(-2.0); hi.append(2.0)
+        lo.append(-1e3); hi.append(1e3)
+        self.k = len(lo)
+        if len(y) <= self.k:
+            raise ValueError('too few points')
+        best = None
+        for a0 in (0.4, 0.8, 1.0):
+            for ke in (0.0, -0.3 * m, 0.3 * m):
+                p0 = [np.log(max(m, 1.0))]
+                if 1 in self.cols: p0.append(a0)
+                if 0 in self.cols: p0.append(0.0)
+                p0.append(ke)
+                try:
+                    r = least_squares(lambda p: (self._pred(p, X) - y) / sc, p0, bounds=(lo, hi))
+                except Exception:
+                    continue
+                if best is None or r.cost < best.cost:
+                    best = r
+        if best is None:
+            raise RuntimeError('fit failed')
+        self.p = best.x
+
+    def predict(self, X):
+        return self._pred(self.p, X)
+
+    def params(self):
+        lnK, a, b, Ke = self._unpack(self.p)
+        out = {'K (N/mm^2 at f0,v0)': float(np.exp(lnK))}
+        if 1 in self.cols: out['a (f exp.)'] = float(a); out['mc = 1 - a'] = float(1 - a)
+        if 0 in self.cols: out['b (v exp.)'] = float(b)
+        out['Ke (N/mm)'] = float(Ke)
+        return out
