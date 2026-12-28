@@ -1,0 +1,18 @@
+class Kienzle(Base):
+    """F = k * d * f^a * v^b : depth exponent fixed at 1 (b = d/sin(kappa))."""
+    positive = True
+
+    def _fit(self, X, y):
+        self.cols = [i for i in self.cols if i in (0, 1)]
+        self.m = LinearRegression().fit(np.log(X[:, self.cols]), np.log(y / X[:, 2]))
+        self.k = len(self.cols) + 1
+
+    def predict(self, X):
+        return np.exp(self.m.predict(np.log(X[:, self.cols]))) * X[:, 2]
+
+    def params(self):
+        p = {'k (N/mm^2 at f=1,v=1)': float(np.exp(self.m.intercept_))}
+        p.update({f'exp_{"vfd"[c]}': float(e) for c, e in zip(self.cols, self.m.coef_)})
+        if 1 in self.cols:
+            p['mc = 1 - exp_f'] = 1 - p['exp_f']
+        return p
