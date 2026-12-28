@@ -1,0 +1,9 @@
+class GP(Base):
+    def _fit(self, X, y):
+        self.sc = StandardScaler().fit(np.log(X[:, self.cols]))
+        self.pos = bool(np.all(y > 0))
+        self.m = _gp(len(self.cols)).fit(self.sc.transform(np.log(X[:, self.cols])), np.log(y) if self.pos else y)
+
+    def predict(self, X):
+        p = self.m.predict(self.sc.transform(np.log(X[:, self.cols])))
+        return np.exp(p) if self.pos else p
