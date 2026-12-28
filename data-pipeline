@@ -1,0 +1,73 @@
+import sys, warnings, os
+import numpy as np
+import pandas as pd
+from scipy.optimize import least_squares
+from scipy.stats import wilcoxon
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+from sklearn.linear_model import LinearRegression, RidgeCV
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import Matern, ConstantKernel as C, WhiteKernel
+from scipy.interpolate import RBFInterpolator
+import matplotlib.pyplot as plt
+
+warnings.filterwarnings("ignore")
+
+CH = ["ch1", "ch2", "ch3"]
+# ASSUMPTION from the original script: ch3 = cutting force Fc, ch1 = thrust force Ft.
+FC_CH, FT_CH = "ch3", "ch1"
+RAKE_DEG = None  # optionally set to e.g. 6.0
+DATA_PATH = "cutting_force_data.xlsx"
+OUTPUT_DIR = "results"
+BOOTSTRAP = 200
+RANDOM_SEED = 0
+##load and inspect the dataset
+def load(path):
+    df = pd.read_excel(path, sheet_name="Data")
+    df = df.rename(columns={
+        "v (m/min)": "v",
+        "f (mm/rev)": "f",
+        "d (mm)": "d"
+    })
+    required = ["v", "f", "d"] + CH
+    missing = [col for col in required if col not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+    df = df.dropna(subset=required).copy()
+    df["role"] = df["role"].astype(str).str.lower().str.strip() if "role" in df else "train"
+    return df
+
+df = load(DATA_PATH)
+display(df.head())
+print("Shape:", df.shape)
+print("\nRoles:")
+print(df["role"].value_counts(dropna=False))
+print("\nInput ranges:")
+display(df[["v", "f", "d"]].agg(["min", "max", "nunique"]).T)
+print("\nMissing values in required columns:")
+display(df[["v", "f", "d"] + CH].isna().sum().to_frame("missing"))
+fit_df_raw = df[df["role"] != "val"].copy()
+val_df = df[df["role"] == "val"].copy()
+
+# Estimate repeat noise before averaging repeated measurements.
+noise = {}
+for key, group in df[df["role"] == "repeat"].groupby(["v", "f", "d"]):
+    if len(group) > 1:
+        print(f"Repeat condition {key}: n={len(group)}")
+        for ch in CH:
+            cv = group[ch].std(ddof=1) / abs(group[ch].mean()) * 100 if group[ch].mean() != 0 else np.nan
+            print(f"  {ch} CV% = {cv:.2f}")
+            noise.setdefault(ch, []).append(group[ch].var(ddof=1))
+
+noise = {ch: float(np.sqrt(np.mean(vals))) for ch, vals in noise.items() if vals}
+print("\nEstimated repeat noise floor (pooled SD):", noise or "No repeated conditions with n > 1")
+
+fit_df = fit_df_raw.groupby(["v", "f", "d"], as_index=False)[CH].mean()
+X = fit_df[["v", "f", "d"]].to_numpy(float)
+Yd = {ch: fit_df[ch].to_numpy(float) for ch in CH}
+n = len(X)
+X_val = val_df[["v", "f", "d"]].to_numpy(float) if len(val_df) else None
+
+print(f"Fit points after averaging duplicate conditions: {n}")
+print(f"Validation rows: {len(val_df)}")
+print("Varying inputs:", [name for name, i in zip("vfd", range(3)) if np.ptp(X[:, i]) > 0])
+display(fit_df.head())
