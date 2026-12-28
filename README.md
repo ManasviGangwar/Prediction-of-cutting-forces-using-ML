@@ -124,15 +124,9 @@ $$
 r_i = F_{i,\mathrm{measured}} - F_{i,\mathrm{mechanistic}}
 $$
 
-The final hybrid prediction was obtained as:
+The final hybrid prediction was obtained by adding the GPR-predicted residual to the mechanistic model prediction:
 
-$$
-F_{\mathrm{hybrid}}(x)
-=
-F_{\mathrm{mechanistic}}(x)
-+
-r_{\mathrm{GPR}}(x)
-$$
+$$F_{\mathrm{hybrid}}(x) = F_{\mathrm{mechanistic}}(x) + r_{\mathrm{GPR}}(x)$$
 
 Both Edge-Force Kienzle and Extended Kienzle formulations were investigated as the mechanistic baseline.
 
