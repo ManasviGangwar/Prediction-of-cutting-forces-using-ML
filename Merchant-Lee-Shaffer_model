@@ -1,0 +1,81 @@
+class ShearPlane(Base):
+    """Joint (FC_CH, FT_CH) thin-shear-plane model (Merchant 1945 / Lee-Shaffer 1951) + edge forces.
+        R  = tau * f d / (sin(phi) cos(phi+lam)),  Fc = R cos(lam) + Kec d,  Ft = R sin(lam) + Ket d
+        lam = beta - alpha (friction angle minus rake), phi = 45deg - lam/2 (Merchant) or 45deg - lam (Lee-Shaffer)
+        tau = tau0 (f/f0)^-n (v/v0)^-m   (n only in the *_size variant; m only if v varies)
+    Fitting both channels together identifies tau0 and lam from the force ratio."""
+    joint = True
+    channels = (FC_CH, FT_CH)
+
+    def __init__(self, mode='merchant', size=False):
+        self.mode, self.size = mode, size
+
+    def _phi(self, lam):
+        return np.pi / 4 - (lam / 2 if self.mode == 'merchant' else lam)
+
+    def _unpack(self, th):
+        i = 0
+        lt0, lam = th[0], th[1]; i = 2
+        n = m = 0.0
+        if self.size: n = th[i]; i += 1
+        if 0 in self.cols: m = th[i]; i += 1
+        return lt0, lam, n, m, th[i], th[i + 1]
+
+    def _forces(self, th, X):
+        lt0, lam, n, m, kec, ket = self._unpack(th)
+        v, f, d = X.T
+        tau = np.exp(lt0) * (f / self.f0) ** (-n) * (v / self.v0) ** (-m)
+        phi = self._phi(lam)
+        R = tau * f * d / (np.sin(phi) * np.cos(phi + lam))
+        return R * np.cos(lam) + kec * d, R * np.sin(lam) + ket * d
+
+    def fit(self, X, y, Yd=None, ch=None):
+        if ch not in self.channels:
+            raise ValueError('not applicable')
+        self.ch, self.cols = ch, _cols(X)
+        self.f0, self.v0 = _gmean(X[:, 1]), _gmean(X[:, 0])
+        yc, yt = Yd[FC_CH], Yd[FT_CH]
+        sc, st = np.mean(np.abs(yc)), np.mean(np.abs(yt))
+        lam_hi = 1.3 if self.mode == 'merchant' else 0.78
+        lo, hi = [0.0, 0.02], [9.0, lam_hi]
+        if self.size: lo.append(-0.5); hi.append(1.0)
+        if 0 in self.cols: lo.append(-1.5); hi.append(1.5)
+        lo += [0.0, 0.0]; hi += [500.0, 500.0]   # ploughing/edge forces >= 0
+        self.k = len(lo)
+        if 2 * len(yc) <= self.k:
+            raise ValueError('too few points')
+
+        def res(th):
+            fc, ft = self._forces(th, X)
+            return np.concatenate([(fc - yc) / sc, (ft - yt) / st])
+
+        best = None
+        for lam0 in ((0.3, 0.6, 0.9) if self.mode == 'merchant' else (0.2, 0.4, 0.6)):
+            phi0 = self._phi(lam0)
+            g = np.cos(lam0) / (np.sin(phi0) * np.cos(phi0 + lam0))
+            t0 = np.clip(np.log(max(np.median(yc / (X[:, 1] * X[:, 2])) / g, 1.0)), 0.1, 8.9)
+            p0 = [t0, lam0] + ([0.1] if self.size else []) + ([0.0] if 0 in self.cols else []) + [0.0, 0.0]
+            try:
+                r = least_squares(res, p0, bounds=(lo, hi))
+            except Exception:
+                continue
+            if best is None or r.cost < best.cost:
+                best = r
+        if best is None:
+            raise RuntimeError('fit failed')
+        self.th = best.x
+        return self
+
+    def predict(self, X):
+        fc, ft = self._forces(self.th, X)
+        return fc if self.ch == FC_CH else ft
+
+    def params(self):
+        lt0, lam, n, m, kec, ket = self._unpack(self.th)
+        out = {'tau0 (N/mm^2 at f0,v0)': float(np.exp(lt0)), 'lam = beta-alpha (deg)': float(np.degrees(lam)),
+               'phi shear angle (deg)': float(np.degrees(self._phi(lam))),
+               f'Ke_{FC_CH} (N/mm)': float(kec), f'Ke_{FT_CH} (N/mm)': float(ket)}
+        if RAKE_DEG is not None: out['beta friction angle (deg)'] = float(np.degrees(lam) + RAKE_DEG)
+        if self.size: out['n (size effect)'] = float(n)
+        if 0 in self.cols: out['m (speed)'] = float(m)
+        return out
