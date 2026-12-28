@@ -1,0 +1,14 @@
+class PowerLaw(Base):
+    positive = True
+
+    def _fit(self, X, y):
+        self.m = LinearRegression().fit(np.log(X[:, self.cols]), np.log(y))
+        self.k = len(self.cols) + 1
+
+    def predict(self, X):
+        return np.exp(self.m.predict(np.log(X[:, self.cols])))
+
+    def params(self):
+        p = {'k': float(np.exp(self.m.intercept_))}
+        p.update({f'exp_{"vfd"[c]}': float(e) for c, e in zip(self.cols, self.m.coef_)})
+        return p
