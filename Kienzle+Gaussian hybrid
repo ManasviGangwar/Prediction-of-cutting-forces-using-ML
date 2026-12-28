@@ -1,0 +1,13 @@
+class KienzleGP(Base):
+    """Power-law mean + GP on log-residuals."""
+    positive = True
+
+    def _fit(self, X, y):
+        self.pl = PowerLaw().fit(X, y)
+        self.sc = StandardScaler().fit(np.log(X[:, self.cols]))
+        r = np.log(y) - np.log(self.pl.predict(X))
+        self.m = _gp(len(self.cols)).fit(self.sc.transform(np.log(X[:, self.cols])), r)
+
+    def predict(self, X):
+        r = self.m.predict(self.sc.transform(np.log(X[:, self.cols])))
+        return self.pl.predict(X) * np.exp(r)
