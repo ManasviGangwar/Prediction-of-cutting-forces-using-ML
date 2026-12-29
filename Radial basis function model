@@ -1,0 +1,19 @@
+class RBF(Base):
+    def _fit(self, X, y):
+        self.sc = StandardScaler().fit(np.log(X[:, self.cols]))
+        self.m = RBFInterpolator(self.sc.transform(np.log(X[:, self.cols])), y,
+                                 kernel='thin_plate_spline', smoothing=1e-3)
+
+    def predict(self, X):
+        return self.m(self.sc.transform(np.log(X[:, self.cols])))
+
+
+MODELS = {
+    'kienzle': Kienzle, 'powerlaw': PowerLaw, 'edge_lin': EdgeLin, 'edge_kienzle': EdgeKienzle,
+    'merchant': lambda: ShearPlane('merchant'), 'merchant_size': lambda: ShearPlane('merchant', size=True),
+    'lee_shaffer': lambda: ShearPlane('lee'),
+    'quad_rsm': lambda: Quad(), 'logquad_rsm': lambda: Quad(log=True),
+    'ridge_quad': lambda: Quad(ridge=True), 'gpr': GP,
+    'kienzle_gpr': KienzleGP, 'rbf': RBF,
+}
+MECH = {'kienzle', 'powerlaw', 'edge_lin', 'edge_kienzle', 'merchant', 'merchant_size', 'lee_shaffer'}
